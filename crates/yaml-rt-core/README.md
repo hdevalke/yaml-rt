@@ -74,6 +74,9 @@ The first argument to `replace_at` and `resolve_pointer` is the zero-based
 document index. In a pointer, escape `/` as `~1` and `~` as `~0` in mapping keys;
 an empty pointer selects the document root.
 
+Use `replace_many_at` to apply the same fragment to several pointers in one
+transaction. Independent plain scalar replacements can share one parse.
+
 ## Diagnostics
 
 ```rust

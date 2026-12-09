@@ -692,28 +692,30 @@ fn execute_query_command(
             if request.command == "remove" {
                 targets.sort_by(removal_order);
             }
-            let mut work = doc.clone();
-            for pointer in &targets {
-                let result = match request.command.as_str() {
-                    "add" => work.add_at(request.document_index, pointer, value.as_ref().unwrap()),
-                    "replace" => {
-                        work.replace_at(request.document_index, pointer, value.as_ref().unwrap())
-                    }
-                    "remove" => work.remove_at(request.document_index, pointer),
-                    _ => unreachable!(),
-                };
-                if let Err(error) = result {
-                    return CommandResult::document_error(
-                        doc,
-                        error.to_string(),
-                        error.source_span(),
-                        "application",
-                        document_count,
-                    );
-                }
+            let result = if request.command == "replace" {
+                doc.replace_many_at(request.document_index, &targets, value.as_ref().unwrap())
+            } else {
+                let mut work = doc.clone();
+                targets
+                    .iter()
+                    .try_for_each(|pointer| match &value {
+                        Some(value) => work.add_at(request.document_index, pointer, value),
+                        None => work.remove_at(request.document_index, pointer),
+                    })
+                    .map(|()| {
+                        *doc = work;
+                    })
+            };
+            match result {
+                Ok(()) => CommandResult::success(doc, String::new(), pointers),
+                Err(error) => CommandResult::document_error(
+                    doc,
+                    error.to_string(),
+                    error.source_span(),
+                    "application",
+                    document_count,
+                ),
             }
-            *doc = work;
-            CommandResult::success(doc, String::new(), pointers)
         }
         _ => CommandResult::request_error(
             "command",

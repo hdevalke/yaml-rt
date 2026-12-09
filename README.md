@@ -131,6 +131,10 @@ server:
 `YamlDoc::commit_edits()` reparses that result and makes it the new baseline for
 subsequent edits.
 
+`YamlDoc::replace_many_at()` applies one fragment to several JSON Pointers in
+one transaction. Independent plain scalar replacements can share one parse.
+The CLI and WebAssembly JSONPath `replace` commands use this API.
+
 Mapping keys can be renamed without moving or reconstructing their entries.
 `YamlDoc::rename_key_at()` accepts a JSON Pointer to the member value, while
 `YamlDoc::rename_keys_at()` applies one decoded destination name to several

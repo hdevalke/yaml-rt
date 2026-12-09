@@ -1080,12 +1080,15 @@ fn execute_query_targeted(
             write_mutation(doc, &arguments.output, output.input_path, output.stdout)
         }
         Operation::Replace(arguments) => {
-            apply_query_mutation(
-                doc,
+            if matches.is_empty() {
+                return Err(RunError::message("query matched no nodes"));
+            }
+            doc.replace_many_at(
                 document,
-                matches,
-                QueryMutation::Replace(value.expect("Clap requires a value")),
-            )?;
+                &normalized_mutation_targets(matches),
+                value.expect("Clap requires a value"),
+            )
+            .map_err(RunError::display)?;
             write_mutation(doc, &arguments.output, output.input_path, output.stdout)
         }
         Operation::RenameKey(arguments) => {
@@ -1122,7 +1125,6 @@ fn render_yaml_stream(doc: &YamlDoc, matches: &QueryMatches) -> Result<String, R
 enum QueryMutation<'a> {
     Add(&'a YamlFragment),
     Remove,
-    Replace(&'a YamlFragment),
 }
 
 fn apply_query_mutation(
@@ -1143,7 +1145,6 @@ fn apply_query_mutation(
         match mutation {
             QueryMutation::Add(value) => work.add_at(document, pointer, value),
             QueryMutation::Remove => work.remove_at(document, pointer),
-            QueryMutation::Replace(value) => work.replace_at(document, pointer, value),
         }
         .map_err(RunError::display)?;
     }

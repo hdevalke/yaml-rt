@@ -162,6 +162,10 @@ impl SemanticStore {
         (node.property != NO_PROPERTIES).then(|| self.properties[node.property as usize].document)
     }
 
+    pub(crate) fn has_anchors(&self) -> bool {
+        !self.anchors.is_empty()
+    }
+
     pub(crate) fn index_anchors(&mut self, source: &crate::Source) {
         self.anchor_index.clear();
         for binding in &self.anchors {

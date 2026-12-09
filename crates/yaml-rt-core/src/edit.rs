@@ -375,6 +375,103 @@ impl YamlDoc {
         })
     }
 
+    /// Replaces several pointer-selected values with the same fragment atomically.
+    ///
+    /// The result is equivalent to calling [`YamlDoc::replace_at`] in pointer
+    /// order. Independent plain scalar replacements can share one validation
+    /// pass. An empty pointer slice succeeds without editing the document.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error from applying the replacements in pointer order.
+    /// The document is unchanged on failure.
+    pub fn replace_many_at(
+        &mut self,
+        document: usize,
+        pointers: &[JsonPointer],
+        value: &YamlFragment,
+    ) -> Result<(), YamlEditError> {
+        match pointers {
+            [] => return Ok(()),
+            [pointer] => return self.replace_at(document, pointer, value),
+            _ => {}
+        }
+
+        if let Some(edited) = self.batch_plain_replacements(document, pointers, value) {
+            *self = edited;
+            return Ok(());
+        }
+
+        let mut work = self.clone();
+        for pointer in pointers {
+            work.replace_at(document, pointer, value)?;
+        }
+        *self = work;
+        Ok(())
+    }
+
+    fn batch_plain_replacements(
+        &self,
+        document: usize,
+        pointers: &[JsonPointer],
+        value: &YamlFragment,
+    ) -> Option<Self> {
+        // Earlier pending edits or aliases can change what a later pointer
+        // selects. In particular an alias can expose a scalar as a mapping key.
+        if self.root_override.is_some() || !self.edits.is_empty() || self.semantics.has_anchors() {
+            return None;
+        }
+        let replacement_doc = value.document();
+        let replacement_span = replacement_doc.plain_replacement_span(value.root())?;
+        let replacement = replacement_doc.source.slice(replacement_span);
+
+        let limits = self.source.limits();
+        let mut len = self.source.len();
+        let mut spans = Vec::with_capacity(pointers.len());
+        for pointer in pointers {
+            let target = self.resolve_pointer(document, pointer).ok()?;
+            let span = self.plain_replacement_span(target)?;
+            // A growing replacement can exceed the limit before a later
+            // replacement shrinks the source again.
+            len = len
+                .checked_sub(span.len() as usize)?
+                .checked_add(replacement.len())?;
+            if len > limits.max_source_bytes || len > u32::MAX as usize {
+                return None;
+            }
+            spans.push(span);
+        }
+
+        spans.sort_unstable_by_key(|span| span.start);
+        let source = self.as_source();
+        let mut output = String::with_capacity(len);
+        let mut cursor = 0;
+        for span in spans {
+            // Identical or overlapping spans must be handled in pointer order.
+            output.push_str(source.get(cursor..span.start as usize)?);
+            output.push_str(replacement);
+            cursor = span.end as usize;
+        }
+        output.push_str(&source[cursor..]);
+        Self::parse_owned_with_limits(output, limits).ok()
+    }
+
+    fn plain_replacement_span(&self, node: NodeId) -> Option<Span> {
+        let span = self.borrowable_scalar_span(node).ok()??;
+        // A whole, undecorated plain word has the same boundaries in block
+        // and flow context. Its spelling is also what replace_at emits.
+        let text = self.source.slice(span);
+        (self.node(node)?.span() == span
+            && text
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')))
+        .then_some(span)
+    }
+
     /// Moves a value using RFC 6902 remove-then-add semantics.
     ///
     /// # Errors
@@ -1678,6 +1775,66 @@ mod tests {
 
     fn fragment(value: &str) -> YamlFragment {
         YamlFragment::parse(value).unwrap()
+    }
+
+    #[test]
+    fn batches_independent_plain_replacements_in_source_order() {
+        let input = "---\r\nport: 80\r\n---\r\nport: 8080 # keep\r\nother: [443, true]\r\n";
+        let pointers = [pointer("/other/0"), pointer("/port")];
+        let value = fragment("90901");
+        let mut doc = YamlDoc::parse(input).unwrap();
+        let mut ordered = doc.clone();
+        for path in &pointers {
+            ordered.replace_at(1, path, &value).unwrap();
+        }
+
+        assert_eq!(
+            doc.batch_plain_replacements(1, &pointers, &value),
+            Some(ordered.clone())
+        );
+        doc.replace_many_at(1, &pointers, &value).unwrap();
+        assert_eq!(doc, ordered);
+        assert_eq!(
+            doc.as_source(),
+            "---\r\nport: 80\r\n---\r\nport: 90901 # keep\r\nother: [90901, true]\r\n"
+        );
+    }
+
+    #[test]
+    fn replace_many_observes_earlier_replacements_that_change_an_alias_key() {
+        let input = "first: &key old\n*key : second\n";
+        let value = fragment("new");
+        let mut doc = YamlDoc::parse(input).unwrap();
+
+        let error = doc
+            .replace_many_at(0, &[pointer("/first"), pointer("/old")], &value)
+            .unwrap_err();
+        assert!(error.to_string().contains("mapping has no member \"old\""));
+        assert_eq!(doc.as_source(), input);
+
+        doc.replace_many_at(0, &[pointer("/first"), pointer("/new")], &value)
+            .unwrap();
+        assert_eq!(doc.as_source(), "first: &key new\n*key : new\n");
+    }
+
+    #[test]
+    fn replace_many_checks_the_byte_limit_after_each_replacement() {
+        let input = "a: x\nb: longest\n";
+        let limits = crate::ResourceLimits {
+            max_source_bytes: input.len(),
+            ..crate::ResourceLimits::default()
+        };
+        let value = fragment("four");
+        let mut doc = YamlDoc::parse_with_limits(input, limits).unwrap();
+        let error = doc
+            .replace_many_at(0, &[pointer("/a"), pointer("/b")], &value)
+            .unwrap_err();
+        assert!(error.to_string().contains("exceeds byte limit"));
+        assert_eq!(doc.as_source(), input);
+
+        doc.replace_many_at(0, &[pointer("/b"), pointer("/a")], &value)
+            .unwrap();
+        assert_eq!(doc.as_source(), "a: four\nb: four\n");
     }
 
     #[test]

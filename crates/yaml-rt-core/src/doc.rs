@@ -435,14 +435,15 @@ impl YamlDoc {
     ///
     /// # Errors
     ///
-    /// Returns an error when the patched YAML cannot be parsed.
+    /// Returns an error when the patched YAML cannot be parsed or exceeds the
+    /// document's resource limits.
     pub fn commit_edits(&mut self) -> Result<(), YamlError> {
         if self.edits.is_empty() {
             return Ok(());
         }
 
         let edited = self.to_string();
-        *self = Self::parse(&edited)?;
+        *self = Self::parse_owned_with_limits(edited, self.source.limits())?;
         Ok(())
     }
 

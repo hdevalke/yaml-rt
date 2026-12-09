@@ -4116,6 +4116,26 @@ fn commit_edits_reparses_and_clears_pending_edits() {
 }
 
 #[test]
+fn commit_edits_enforces_and_retains_source_limits() {
+    let input = "key: old\n";
+    let limits = ResourceLimits {
+        max_source_bytes: input.len(),
+        ..ResourceLimits::default()
+    };
+    let mut doc = YamlDoc::parse_with_limits(input, limits).unwrap();
+    doc.set_scalar(&["key"], "new").unwrap();
+    doc.commit_edits().unwrap();
+    assert_eq!(doc.source().limits(), limits);
+
+    doc.set_scalar(&["key"], "longer").unwrap();
+    let error = doc.commit_edits().unwrap_err();
+    assert_eq!(error.diagnostic.kind, DiagnosticKind::Source);
+    assert_eq!(doc.as_source(), "key: new\n");
+    assert_eq!(doc.to_string(), "key: longer\n");
+    assert_eq!(doc.source().limits(), limits);
+}
+
+#[test]
 fn commit_edits_returns_parse_error_without_replacing_document() {
     let mut doc = YamlDoc::parse("host: localhost\n").expect("valid MVP mapping");
     let root = doc.root_mapping().expect("root mapping exists");

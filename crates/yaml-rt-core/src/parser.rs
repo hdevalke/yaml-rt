@@ -6128,26 +6128,6 @@ fn is_simple_plain_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b'/')
 }
 
-#[cfg(test)]
-mod layout_tests {
-    use std::mem::size_of;
-
-    use super::{
-        BlockFrame, FlowFrame, NodeProperties, PendingNodeProperties, SimpleMappingFacts,
-        SingleLineScalarFacts,
-    };
-
-    #[test]
-    fn transient_parser_records_stay_compact() {
-        assert_eq!(size_of::<FlowFrame>(), 36);
-        assert_eq!(size_of::<NodeProperties>(), 32);
-        assert_eq!(size_of::<PendingNodeProperties>(), 40);
-        assert_eq!(size_of::<BlockFrame>(), 16);
-        assert_eq!(size_of::<SimpleMappingFacts>(), 8);
-        assert_eq!(size_of::<SingleLineScalarFacts>(), 12);
-    }
-}
-
 pub(crate) fn find_mapping_colon(body: &str) -> Option<usize> {
     let mut in_single = false;
     let mut in_double = false;
@@ -7197,4 +7177,24 @@ fn invalid_double_quoted_escape(message: &'static str) -> YamlError {
         Diagnostic::new(DiagnosticKind::Typed, message, Span::empty(0))
             .with_expected("a valid double-quoted escape"),
     )
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use std::mem::size_of;
+
+    use super::{
+        BlockFrame, FlowFrame, NodeProperties, PendingNodeProperties, SimpleMappingFacts,
+        SingleLineScalarFacts,
+    };
+
+    #[test]
+    fn transient_parser_records_stay_compact() {
+        assert_eq!(size_of::<FlowFrame>(), 36);
+        assert_eq!(size_of::<NodeProperties>(), 32);
+        assert_eq!(size_of::<PendingNodeProperties>(), 40);
+        assert_eq!(size_of::<BlockFrame>(), 16);
+        assert_eq!(size_of::<SimpleMappingFacts>(), 8);
+        assert_eq!(size_of::<SingleLineScalarFacts>(), 12);
+    }
 }

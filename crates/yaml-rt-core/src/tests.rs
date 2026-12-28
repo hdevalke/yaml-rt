@@ -74,6 +74,19 @@ fn configured_collection_depth_applies_to_flow_and_block_yaml() {
 }
 
 #[test]
+fn nested_flow_pair_keys_keep_the_deepest_child_offset() {
+    let limits = ResourceLimits {
+        max_collection_depth: 3,
+        ..ResourceLimits::default()
+    };
+    for (input, offset) in [("[[[key]]: value]", 2), ("[{a: [key]}: value]", 5)] {
+        let error = YamlDoc::parse_with_limits(input, limits).unwrap_err();
+        assert!(error.diagnostic.message.contains("nesting limit of 3"));
+        assert_eq!(error.diagnostic.span, Span::new(offset, offset + 1));
+    }
+}
+
+#[test]
 fn collection_depth_zero_accepts_only_collection_free_documents() {
     let limits = ResourceLimits {
         max_collection_depth: 0,

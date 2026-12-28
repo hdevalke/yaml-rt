@@ -1888,7 +1888,7 @@ impl<'source> Parser<'source> {
             FlowFrameState::MappingAwaitValue { entry } => {
                 self.attach_child_at(entry.as_usize(), child);
                 self.attach_child_at(frame.node.as_usize(), entry);
-                flow.frames[frame_index].state = FlowFrameState::MappingAfterPair;
+                self.finish_flow_entry(flow, frame_index);
             }
             _ => {
                 return Err(invalid_flow_parser_state(
@@ -1897,6 +1897,23 @@ impl<'source> Parser<'source> {
             }
         }
         Ok(None)
+    }
+
+    fn finish_flow_entry(&mut self, flow: &mut FlowParseState<'_>, frame_index: usize) {
+        // The child's depth has already been merged into the live frame.
+        // Consume an adjacent separator now, leaving comments and whitespace
+        // to the normal frame loop.
+        if let Some(&byte) = flow.text.as_bytes().get(flow.position)
+            && self.consume_flow_separator(flow, frame_index, char::from(byte))
+        {
+            return;
+        }
+        let frame = &mut flow.frames[frame_index];
+        frame.state = if frame.close == ']' {
+            FlowFrameState::SequenceAfterItem
+        } else {
+            FlowFrameState::MappingAfterPair
+        };
     }
 
     fn resume_flow_sequence_item(
@@ -1985,7 +2002,7 @@ impl<'source> Parser<'source> {
         } else {
             self.attach_child_at(entry.as_usize(), child);
             self.attach_child_at(frame.node.as_usize(), entry);
-            flow.frames[frame_index].state = FlowFrameState::SequenceAfterItem;
+            self.finish_flow_entry(flow, frame_index);
         }
         Ok(())
     }
@@ -2082,13 +2099,27 @@ impl<'source> Parser<'source> {
                 self.start_flow_sequence_item(flow, frame_index, frame, character)
             }
             FlowFrameState::SequenceAfterItem => {
-                self.advance_flow_sequence_separator(flow, frame_index, frame, character)
+                if self.consume_flow_separator(flow, frame_index, character) {
+                    Ok(())
+                } else {
+                    Err(expected_flow_separator(
+                        flow.absolute_start + flow.position,
+                        character,
+                    ))
+                }
             }
             FlowFrameState::MappingExpectKey => {
                 self.start_flow_mapping_entry(flow, frame_index, frame, character)
             }
             FlowFrameState::MappingAfterPair => {
-                self.advance_flow_mapping_separator(flow, frame_index, frame, character)
+                if self.consume_flow_separator(flow, frame_index, character) {
+                    Ok(())
+                } else {
+                    Err(expected_flow_mapping_separator(
+                        flow.absolute_start + flow.position,
+                        character,
+                    ))
+                }
             }
             _ => Err(invalid_flow_parser_state(
                 flow.absolute_start + flow.position,
@@ -2267,52 +2298,26 @@ impl<'source> Parser<'source> {
         Ok(())
     }
 
-    fn advance_flow_sequence_separator(
+    fn consume_flow_separator(
         &mut self,
         flow: &mut FlowParseState<'_>,
         frame_index: usize,
-        frame: FlowFrame,
         character: char,
-    ) -> Result<(), YamlError> {
-        match character {
-            ',' => {
-                flow.position += 1;
-                flow.frames[frame_index].state = FlowFrameState::SequenceExpectItem;
-                Ok(())
-            }
-            character if character == frame.close => {
-                self.complete_flow_collection(flow, frame, character);
-                Ok(())
-            }
-            _ => Err(expected_flow_separator(
-                flow.absolute_start + flow.position,
-                character,
-            )),
+    ) -> bool {
+        let frame = flow.frames[frame_index];
+        if character == ',' {
+            flow.position += 1;
+            flow.frames[frame_index].state = if frame.close == ']' {
+                FlowFrameState::SequenceExpectItem
+            } else {
+                FlowFrameState::MappingExpectKey
+            };
+        } else if character == frame.close {
+            self.complete_flow_collection(flow, frame, character);
+        } else {
+            return false;
         }
-    }
-
-    fn advance_flow_mapping_separator(
-        &mut self,
-        flow: &mut FlowParseState<'_>,
-        frame_index: usize,
-        frame: FlowFrame,
-        character: char,
-    ) -> Result<(), YamlError> {
-        match character {
-            ',' => {
-                flow.position += 1;
-                flow.frames[frame_index].state = FlowFrameState::MappingExpectKey;
-                Ok(())
-            }
-            character if character == frame.close => {
-                self.complete_flow_collection(flow, frame, character);
-                Ok(())
-            }
-            _ => Err(expected_flow_mapping_separator(
-                flow.absolute_start + flow.position,
-                character,
-            )),
-        }
+        true
     }
 
     fn complete_flow_collection(

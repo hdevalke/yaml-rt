@@ -916,6 +916,24 @@ mod line_facts_tests {
     }
 
     #[test]
+    fn cached_nested_lines_match_fallback_across_dedents() {
+        let mut input = String::new();
+        for index in 0..24 {
+            writeln!(input, "group_{index}:\n  enabled: true\n  retry:\n    # policy\n\n    note: first\n      second\n  end: done").unwrap();
+        }
+        let cached = Source::new(input).unwrap();
+        assert_eq!(cached.line_facts(5).indent(), Some(4));
+        let mut fallback = cached.clone();
+        Arc::make_mut(&mut fallback.data).line_facts.clear();
+        let actual = Parser::new(&cached).parse().unwrap();
+        let expected = Parser::new(&fallback).parse().unwrap();
+        assert_eq!(
+            parse_fingerprint(cached, actual),
+            parse_fingerprint(fallback, expected)
+        );
+    }
+
+    #[test]
     fn cached_line_path_matches_fallback_diagnostics() {
         let input = format!(
             "{}---\nquoted: \"a\nb\nc\"\n",

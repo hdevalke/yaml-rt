@@ -1762,7 +1762,7 @@ impl<'source> Parser<'source> {
             {
                 return Err(tab_indentation_error(line.content_start));
             }
-            let indent = content_line_indent(line.content_without_break);
+            let indent = line.indent();
             let body = &line.content_without_break[indent..];
             if scalar_has_inline_comment || plain_continuation_has_mapping_colon(body) {
                 return Err(invalid_plain_scalar_continuation(
@@ -3706,7 +3706,7 @@ fn next_significant_body_with_index(
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        let indent = content_line_indent(line.content_without_break);
+        let indent = line.indent();
         return Some((index, indent, &line.content_without_break[indent..]));
     }
 
@@ -4123,6 +4123,14 @@ struct SourceLine<'source> {
     facts: LineFacts,
 }
 
+impl SourceLine<'_> {
+    fn indent(self) -> usize {
+        self.facts
+            .indent()
+            .unwrap_or_else(|| content_line_indent(self.content_without_break))
+    }
+}
+
 #[derive(Clone, Copy)]
 struct PreparedBlockLine<'source> {
     line: SourceLine<'source>,
@@ -4451,7 +4459,7 @@ impl<'source> BlockMachine<'source> {
         let Some(frame) = self.frames.last() else {
             return Ok(false);
         };
-        let indent = content_line_indent(line.content_without_break);
+        let indent = line.indent();
         let body = &line.content_without_break[indent..];
         Ok(indent < frame.indent as usize
             || indent == frame.indent as usize
@@ -4471,7 +4479,7 @@ impl<'source> BlockMachine<'source> {
     ) -> Result<BlockTransition, YamlError> {
         let frame_index = self.frames.len() - 1;
         let frame = self.frames[frame_index];
-        let indent = content_line_indent(line.content_without_break);
+        let indent = line.indent();
         let body = &line.content_without_break[indent..];
         if frame.phase == BlockEntryPhase::Key
             && !(indent == frame.indent as usize && is_explicit_mapping_value(body))
@@ -4563,7 +4571,7 @@ impl<'source> BlockMachine<'source> {
     ) -> Result<BlockTransition, YamlError> {
         let frame_index = self.frames.len() - 1;
         let owner = self.frames[frame_index].owner;
-        let indent = content_line_indent(line.content_without_break);
+        let indent = line.indent();
         let body = &line.content_without_break[indent..];
         let absolute_start = line.content_start + indent;
         self.parser.close_collections_deeper_than(indent);
@@ -4719,6 +4727,9 @@ impl<'source> BlockMachine<'source> {
 }
 
 fn line_is_blank_or_comment(line: SourceLine<'_>) -> bool {
+    if line.facts.mapping_colon().is_some() {
+        return false;
+    }
     if line.facts.is_blank() {
         return true;
     }
@@ -5099,7 +5110,7 @@ fn reject_invalid_flow_continuation_indent(
     if trimmed.is_empty() || trimmed.starts_with('#') {
         return Ok(());
     }
-    let indent = content_line_indent(line.content_without_break);
+    let indent = line.indent();
     if line.content_without_break[indent..]
         .chars()
         .next()

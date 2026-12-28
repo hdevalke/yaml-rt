@@ -664,13 +664,29 @@ fn plain_key_mapping_offsets(body: &[u8]) -> Option<(usize, Option<usize>)> {
     Some((colon, Some(value_start)))
 }
 
+/// Skip whole chunks with a vectorizable reduction. Only search for the
+/// exact position in the first matching chunk or the remaining short tail.
+fn find_byte(bytes: &[u8], matches: impl Fn(u8) -> bool) -> Option<usize> {
+    let mut rest = bytes;
+    while let Some((chunk, tail)) = rest.split_first_chunk::<32>() {
+        if chunk
+            .iter()
+            .fold(false, |found, &byte| found | matches(byte))
+        {
+            break;
+        }
+        rest = tail;
+    }
+    let skipped = bytes.len() - rest.len();
+    rest.iter()
+        .position(|&byte| matches(byte))
+        .map(|i| skipped + i)
+}
+
 fn cached_scalar_offsets(text: &[u8]) -> Option<(usize, u16)> {
     match text.first().copied()? {
         b'"' => {
-            let end = text[1..]
-                .iter()
-                .position(|byte| matches!(*byte, b'"' | b'\\'))?
-                + 1;
+            let end = find_byte(&text[1..], |b| (b == b'"') | (b == b'\\'))? + 1;
             if text[end] == b'\\' || !valid_cached_quoted_trailing_text(&text[end + 1..]) {
                 return None;
             }
@@ -679,7 +695,7 @@ fn cached_scalar_offsets(text: &[u8]) -> Option<(usize, u16)> {
         b'\'' => {
             let mut position = 1;
             loop {
-                let quote = text[position..].iter().position(|byte| *byte == b'\'')? + position;
+                let quote = find_byte(&text[position..], |b| b == b'\'')? + position;
                 if text.get(quote + 1) == Some(&b'\'') {
                     position = quote + 2;
                     continue;
@@ -690,9 +706,7 @@ fn cached_scalar_offsets(text: &[u8]) -> Option<(usize, u16)> {
                 return Some((quote + 1, LINE_SCALAR_SINGLE_QUOTED));
             }
         }
-        _ if text.iter().all(|byte| is_simple_plain_byte(*byte)) => {
-            Some((text.len(), LINE_SCALAR_PLAIN))
-        }
+        _ if is_simple_plain_text(text) => Some((text.len(), LINE_SCALAR_PLAIN)),
         _ => None,
     }
 }
@@ -705,8 +719,21 @@ fn valid_cached_quoted_trailing_text(trailing: &[u8]) -> bool {
     whitespace > 0 && trailing.get(whitespace) == Some(&b'#')
 }
 
+fn is_simple_plain_text(text: &[u8]) -> bool {
+    let (chunks, tail) = text.as_chunks::<32>();
+    chunks.iter().all(|chunk| {
+        chunk.iter().fold(true, |valid, &byte| {
+            valid & (byte.is_ascii_alphanumeric() | is_plain_punctuation(byte))
+        })
+    }) && tail.iter().copied().all(is_simple_plain_byte)
+}
+
 const fn is_simple_plain_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b'/')
+    byte.is_ascii_alphanumeric() || is_plain_punctuation(byte)
+}
+
+const fn is_plain_punctuation(byte: u8) -> bool {
+    matches!(byte, b'_' | b'-' | b'.' | b'/')
 }
 
 fn invalid_yaml_character(offset: usize, character: char) -> YamlError {
@@ -783,6 +810,35 @@ mod line_facts_tests {
             semantics: parsed.semantics,
             events: document.events().collect(),
             rendering: document.to_string(),
+        }
+    }
+
+    #[test]
+    fn cached_scalars_handle_chunk_boundaries_and_escapes() {
+        for len in [30, 31, 32, 33, 63, 64, 65] {
+            let prefix = "x".repeat(len);
+            let double = format!("\"{prefix}\" # tail");
+            let single = format!("'{prefix}''x'");
+            assert_eq!(
+                cached_scalar_offsets(double.as_bytes()),
+                Some((len + 2, LINE_SCALAR_DOUBLE_QUOTED))
+            );
+            assert_eq!(
+                cached_scalar_offsets(single.as_bytes()),
+                Some((single.len(), LINE_SCALAR_SINGLE_QUOTED))
+            );
+            assert_eq!(
+                cached_scalar_offsets(format!("\"{prefix}\\n\"").as_bytes()),
+                None
+            );
+            for b in 0..=u8::MAX {
+                let mut value = vec![b'x'; 98];
+                value[len] = b;
+                assert_eq!(
+                    cached_scalar_offsets(&value).is_some(),
+                    is_simple_plain_byte(b)
+                );
+            }
         }
     }
 

@@ -680,7 +680,7 @@ fn plain_key_mapping_offsets(body: &[u8]) -> Option<(usize, Option<usize>)> {
 
 /// Skip whole chunks with a vectorizable reduction. Only search for the
 /// exact position in the first matching chunk or the remaining short tail.
-fn find_byte(bytes: &[u8], matches: impl Fn(u8) -> bool) -> Option<usize> {
+pub(crate) fn find_byte(bytes: &[u8], matches: impl Fn(u8) -> bool) -> Option<usize> {
     let mut rest = bytes;
     while let Some((chunk, tail)) = rest.split_first_chunk::<32>() {
         if chunk

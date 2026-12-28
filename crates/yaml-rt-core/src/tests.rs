@@ -2799,6 +2799,42 @@ fn parser_accepts_flow_collections_at_the_depth_limit() {
 }
 
 #[test]
+fn nested_flow_reservation_keeps_node_capacity_close_to_usage() {
+    for input in [
+        nested_sequence(1024),
+        nested_mapping(1024),
+        nested_mixed_flow_collections(1024),
+        format!(
+            "{}'{}'{}",
+            "[".repeat(17),
+            "{[".repeat(2048),
+            "]".repeat(17)
+        ),
+    ] {
+        let doc = YamlDoc::parse(&input).unwrap();
+        assert_eq!(doc.to_string(), input);
+        assert!(doc.nodes.capacity() - doc.nodes.len() < 32);
+    }
+}
+
+#[test]
+fn nested_flow_reservation_respects_configured_limits() {
+    let input = nested_sequence(128);
+    let limits = ResourceLimits {
+        max_collection_depth: 20,
+        ..ResourceLimits::default()
+    };
+    let error = YamlDoc::parse_with_limits(&input, limits).unwrap_err();
+    assert_eq!(error.diagnostic.span, Span::new(20, 21));
+    let limits = ResourceLimits {
+        max_nodes: 40,
+        ..ResourceLimits::default()
+    };
+    let error = YamlDoc::parse_with_limits(&input, limits).unwrap_err();
+    assert!(error.diagnostic.message.contains("node limit of 40"));
+}
+
+#[test]
 fn parser_rejects_flow_collections_beyond_the_depth_limit() {
     for yaml in [
         nested_sequence(1_025),

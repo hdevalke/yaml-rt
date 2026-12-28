@@ -2391,11 +2391,48 @@ impl<'source> Parser<'source> {
                 flow.completed = Some((node, end, FlowDepth::default()));
             }
             FlowNode::Collection(frame, after_open) => {
+                if flow.frames.len() == 16 && flow.frames.len() == flow.frames.capacity() {
+                    self.reserve_nested_flow(flow, after_open, depth);
+                }
                 flow.frames.push(frame);
                 flow.position = after_open;
             }
         }
         Ok(())
+    }
+
+    // At the first sizable stack growth, estimate the remaining chain of
+    // nested collections. Stop at ambiguous syntax and bound the work even
+    // for malformed input. The parser still validates every node and limit.
+    #[inline(never)]
+    fn reserve_nested_flow(
+        &mut self,
+        flow: &mut FlowParseState<'_>,
+        after_open: usize,
+        depth: usize,
+    ) {
+        let limits = self.source.limits();
+        let tail = &flow.text.as_bytes()[after_open..];
+        let tail = &tail[..tail.len().min(4096)];
+        let end = crate::source::find_byte(tail, |b| {
+            matches!(b, b']' | b'}' | b',' | b'#' | b'\'' | b'"')
+        })
+        .unwrap_or(tail.len());
+        let prefix = &tail[..end];
+        let sequences = prefix.iter().filter(|&&b| b == b'[').count();
+        let mappings = prefix.iter().filter(|&&b| b == b'{').count();
+        // Include the pending frame and its first entry. Each additional
+        // collection needs a node and an entry, plus a key for mappings.
+        let frames = 1 + sequences + mappings;
+        let nodes = 3 + 2 * sequences + 3 * mappings;
+        if frames >= 16 {
+            let remaining_nodes = limits.max_nodes.saturating_sub(self.nodes.len());
+            let remaining_depth = limits.max_collection_depth.saturating_sub(depth - 1);
+            let reserve = frames.min(remaining_depth).min(remaining_nodes);
+            self.nodes
+                .reserve_exact(nodes.min(remaining_nodes).min(reserve * 3));
+            flow.frames.reserve_exact(reserve);
+        }
     }
 
     fn open_flow_collection(

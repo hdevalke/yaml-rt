@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -1553,6 +1553,18 @@ impl YamlDoc {
         mapping: NodeId,
         allowed_keys: &[&str],
     ) -> Result<(), YamlError> {
+        if allowed_keys.len() < 32 {
+            return self.retain_mapping_keys(mapping, |key| allowed_keys.contains(&key));
+        }
+        let allowed = allowed_keys.iter().copied().collect::<HashSet<_>>();
+        self.retain_mapping_keys(mapping, |key| allowed.contains(key))
+    }
+
+    pub(crate) fn retain_mapping_keys(
+        &mut self,
+        mapping: NodeId,
+        keep: impl Fn(&str) -> bool,
+    ) -> Result<(), YamlError> {
         let mapping_node = self.expect_node(mapping)?;
         if !matches!(
             mapping_node.kind,
@@ -1579,7 +1591,7 @@ impl YamlDoc {
                 continue;
             };
             let key = self.scalar_value(key_node)?;
-            if !allowed_keys.contains(&key.as_ref()) {
+            if !keep(&key) {
                 removals.push(entry);
             }
         }
@@ -1587,6 +1599,7 @@ impl YamlDoc {
         self.remove_collection_entries(mapping, &removals)
     }
 
+    /// Callers supply a subsequence of the collection entries in source order.
     pub(crate) fn remove_collection_entries(
         &mut self,
         collection: NodeId,
@@ -1665,13 +1678,14 @@ impl YamlDoc {
             }
         }
         let mut index = 0;
-        while index < entries.len() {
-            if !removals.contains(&entries[index]) {
+        let mut pending = removals.iter().copied().peekable();
+        while index < entries.len() && pending.peek().is_some() {
+            if pending.peek() != Some(&entries[index]) {
                 index += 1;
                 continue;
             }
             let start = index;
-            while index < entries.len() && removals.contains(&entries[index]) {
+            while index < entries.len() && pending.next_if_eq(&entries[index]).is_some() {
                 index += 1;
             }
             let end = index;

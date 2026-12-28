@@ -5669,3 +5669,24 @@ fn nested_overlays_share_storage_but_isolate_tags_and_edits() {
     doc.commit_edits().unwrap();
     assert_eq!(nested.to_string(), input);
 }
+
+#[test]
+fn indexed_retention_removes_disjoint_flow_runs_in_source_order() {
+    let keys = (0..100).map(|i| format!("k{i}")).collect::<Vec<_>>();
+    let render = |keys: &[&str]| {
+        let pairs = keys
+            .iter()
+            .map(|key| format!("'{key}': 1"))
+            .collect::<Vec<_>>();
+        format!("{{{}}}\n", pairs.join(", "))
+    };
+    let all = keys.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut doc = YamlDoc::parse(&render(&all)).unwrap();
+    let mut allowed = all.iter().skip(1).step_by(3).copied().collect::<Vec<_>>();
+    let expected = render(&allowed);
+    allowed.reverse();
+    allowed.push("k1");
+    doc.retain_mapping_entries(doc.root_mapping().unwrap(), &allowed)
+        .unwrap();
+    assert_eq!(doc.to_string(), expected);
+}

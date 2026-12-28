@@ -1372,11 +1372,7 @@ fn write_yaml_mapping<'a, T: YamlValue + ToYamlFragment + 'a>(
         }
     }
 
-    let allowed_keys = entries
-        .clone()
-        .map(|(key, _)| key.as_str())
-        .collect::<Vec<_>>();
-    for (key, value) in entries {
+    for (key, value) in entries.clone() {
         let existing = match index.get(key.as_str()) {
             Some(slot) => *slot,
             None => doc.get_mapping_value(node, key)?,
@@ -1393,7 +1389,12 @@ fn write_yaml_mapping<'a, T: YamlValue + ToYamlFragment + 'a>(
             )?;
         }
     }
-    doc.retain_mapping_entries(node, &allowed_keys)?;
+    if index.is_empty() {
+        let keys = entries.map(|(key, _)| key.as_str()).collect::<Vec<_>>();
+        doc.retain_mapping_entries(node, &keys)?;
+    } else {
+        doc.retain_mapping_keys(node, |key| index.contains_key(key))?;
+    }
     Ok(node)
 }
 

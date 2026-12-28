@@ -2,7 +2,7 @@
 name = "yaml-rt"
 description = "Facade crate for YAML 1.2.2 round-trip parsing and typed overlays"
 edition.workspace = true
-version = "0.3.4"
+version = "0.3.5"
 license.workspace = true
 authors.workspace = true
 readme = "README.md"
@@ -22,7 +22,7 @@ derive = ["dep:yaml-rt-derive"]
 serde = ["dep:yaml-rt-serde"]
 
 [dependencies]
-yaml-rt-core = { version = "0.3.5", path = "../yaml-rt-core" }
+yaml-rt-core = { version = "0.3.6", path = "../yaml-rt-core" }
 yaml-rt-derive = { workspace = true, optional = true }
 yaml-rt-serde = { version = "0.3.4", path = "../yaml-rt-serde", optional = true }
 

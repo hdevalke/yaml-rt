@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.3.5 - 2026-12-28
+
+- Update date-time validation to use `jiff` 1.1, preserving the UTC check for
+  leap seconds.
+
 ## 0.3.4 - 2026-11-12
 
 ### Fixes

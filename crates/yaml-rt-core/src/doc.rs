@@ -351,7 +351,7 @@ pub struct YamlDoc {
     pub(crate) semantics: SemanticStore,
     /// Optional scalar, sequence, or mapping root used by nested typed overlays.
     pub(crate) root_override: Option<NodeId>,
-    /// Pending patch edits applied from highest offset to lowest offset.
+    /// Non-overlapping edits ordered by (start, end), with insertions first at ties.
     pub(crate) edits: Vec<Edit>,
 }
 
@@ -2173,19 +2173,23 @@ impl YamlDoc {
         self.source.try_slice(span)?;
         validate_yaml_chars(&replacement)?;
 
+        let index = self
+            .edits
+            .partition_point(|edit| (edit.span.start, edit.span.end) < (span.start, span.end));
         if span.is_empty()
-            && let Some(existing) = self
-                .edits
-                .iter_mut()
-                .find(|edit| edit.span.is_empty() && edit.span.start == span.start)
+            && let Some(existing) = self.edits.get_mut(index)
+            && existing.span == span
         {
             existing.replacement.push_str(&replacement);
             return Ok(());
         }
 
-        if let Some(existing) = self
-            .edits
-            .iter()
+        // Since queued spans are disjoint, only the two neighbors can block insertion.
+        let (before, after) = self.edits.split_at(index);
+        if let Some(existing) = before
+            .last()
+            .into_iter()
+            .chain(after.first())
             .find(|edit| edits_conflict(edit.span, span))
         {
             return Err(YamlError::new(
@@ -2202,7 +2206,7 @@ impl YamlDoc {
             .with_position_from(&self.source));
         }
 
-        self.edits.push(Edit { span, replacement });
+        self.edits.insert(index, Edit { span, replacement });
         Ok(())
     }
 
@@ -2280,21 +2284,13 @@ impl YamlDoc {
 }
 impl fmt::Display for YamlDoc {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.edits.is_empty() {
-            return formatter.write_str(self.source.as_str());
+        let source = self.source.as_str();
+        let mut cursor = 0;
+        for edit in &self.edits {
+            formatter.write_str(&source[cursor..edit.span.start as usize])?;
+            formatter.write_str(&edit.replacement)?;
+            cursor = edit.span.end as usize;
         }
-
-        let mut output = self.source.as_str().to_owned();
-        let mut edits = self.edits.clone();
-        edits.sort_by_key(|edit| std::cmp::Reverse(edit.span.start));
-
-        for edit in edits {
-            output.replace_range(
-                edit.span.start as usize..edit.span.end as usize,
-                &edit.replacement,
-            );
-        }
-
-        formatter.write_str(&output)
+        formatter.write_str(&source[cursor..])
     }
 }

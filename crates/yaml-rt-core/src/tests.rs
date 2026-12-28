@@ -4525,6 +4525,26 @@ fn set_scalar_rejects_plain_replacement_that_would_change_style() {
 }
 
 #[test]
+fn patch_writer_orders_boundary_insertions_and_replacements() {
+    for insertion_first in [true, false] {
+        let mut doc = YamlDoc::parse("a: old\r\n").unwrap();
+        doc.queue_edit(Span::empty(6), "]".into()).unwrap();
+        if insertion_first {
+            doc.queue_edit(Span::empty(3), "[".into()).unwrap();
+        }
+        doc.queue_edit(Span::new(3, 6), "café".into()).unwrap();
+        if !insertion_first {
+            doc.queue_edit(Span::empty(3), "[".into()).unwrap();
+        }
+        doc.queue_edit(Span::empty(3), "1, ".into()).unwrap();
+        doc.queue_edit(Span::new(0, 1), "key".into()).unwrap();
+        assert!(doc.queue_edit(Span::empty(4), "x".into()).is_err());
+        assert!(doc.queue_edit(Span::new(2, 5), String::new()).is_err());
+        assert_eq!(doc.to_string(), "key: [1, café]\r\n");
+    }
+}
+
+#[test]
 fn patch_writer_rejects_overlapping_edits() {
     let mut doc = YamlDoc::parse(
         "host: localhost

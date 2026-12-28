@@ -305,6 +305,14 @@ impl Source {
         const SOURCE_SCAN_CHUNK: usize = 32;
         let (chunks, remainder) = bytes.as_chunks::<SOURCE_SCAN_CHUNK>();
         for (chunk_index, chunk) in chunks.iter().enumerate() {
+            // A non-short-circuit reduction lets LLVM check the whole chunk
+            // in parallel. Only rescan chunks that need detailed handling.
+            if !chunk
+                .iter()
+                .fold(false, |found, &byte| found | needs_source_check(byte))
+            {
+                continue;
+            }
             validate_source_chunk(
                 &text,
                 bytes,
@@ -478,6 +486,10 @@ fn source_limit_error(message: String, offset: u32) -> YamlError {
     ))
 }
 
+fn needs_source_check(byte: u8) -> bool {
+    (byte < b' ') | (byte == 0x7F) | (byte == 0xC2) | (byte == 0xEF)
+}
+
 fn validate_source_chunk(
     text: &str,
     bytes: &[u8],
@@ -488,7 +500,7 @@ fn validate_source_chunk(
     let mut cursor = 0;
     while let Some(relative) = chunk[cursor..]
         .iter()
-        .position(|byte| *byte < b' ' || matches!(*byte, 0x7F | 0xC2 | 0xEF))
+        .position(|&byte| needs_source_check(byte))
     {
         let relative = cursor + relative;
         let byte = chunk[relative];

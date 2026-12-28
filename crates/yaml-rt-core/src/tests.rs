@@ -5714,3 +5714,22 @@ fn flow_key_lookahead_handles_nested_and_quoted_closing_delimiters() {
         assert_eq!(doc.to_string(), input);
     }
 }
+
+#[test]
+fn source_checks_special_bytes_at_every_chunk_offset() {
+    for offset in 32..64 {
+        for invalid in ['\0', '\u{7f}', '\u{80}', '\u{ffff}'] {
+            let input = format!("{}{invalid}{}", "a".repeat(offset), "z".repeat(32));
+            let error = Source::new(input).unwrap_err();
+            assert_eq!(
+                error.diagnostic.span,
+                Span::from_usize(offset, offset + invalid.len_utf8())
+            );
+        }
+        let input = format!("{}\n{}", "a".repeat(offset), "z".repeat(32));
+        assert_eq!(
+            Source::new(input).unwrap().line_starts(),
+            &[0, offset as u32 + 1]
+        );
+    }
+}

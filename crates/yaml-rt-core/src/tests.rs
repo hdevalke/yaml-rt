@@ -5756,3 +5756,17 @@ fn quoted_scalar_scan_stops_at_escapes_and_line_breaks_across_chunks() {
         }
     }
 }
+
+#[test]
+fn plain_comment_scan_preserves_embedded_hashes_at_chunk_boundaries() {
+    for len in 1..=96 {
+        let value = format!("{}é#x", "a".repeat(len));
+        for separator in [" ", "\t"] {
+            let input = format!("key: {value}{separator}# ignored: {}\r\n", "z".repeat(64));
+            let doc = YamlDoc::parse(&input).unwrap();
+            let node = doc.get_path(&["key"]).unwrap().unwrap();
+            assert_eq!(doc.scalar_text(node).unwrap(), value);
+            assert_eq!(doc.to_string(), input);
+        }
+    }
+}

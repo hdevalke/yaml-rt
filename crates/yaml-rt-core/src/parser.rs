@@ -5248,14 +5248,22 @@ fn plain_scalar_line_boundary(text: &str) -> (usize, bool) {
 }
 
 fn separated_comment_offset(text: &str) -> Option<usize> {
-    let mut previous_was_whitespace = false;
-    for (offset, character) in text.char_indices() {
-        if character == '#' && previous_was_whitespace {
-            return Some(offset);
+    let bytes = text.as_bytes();
+    // A comment needs a preceding separator. Search from the second byte
+    // and keep the preceding byte available even across chunk boundaries.
+    let mut start = 1;
+    let mut rest = bytes.get(start..)?;
+    while let Some((chunk, tail)) = rest.split_first_chunk::<32>() {
+        if chunk.iter().fold(false, |found, &b| found | (b == b'#')) {
+            break;
         }
-        previous_was_whitespace = matches!(character, ' ' | '\t');
+        start += chunk.len();
+        rest = tail;
     }
-    None
+    bytes[start - 1..]
+        .windows(2)
+        .position(|pair| matches!(pair, [b' ' | b'\t', b'#']))
+        .map(|offset| start + offset)
 }
 
 fn mapping_comment_with_colon_offset(text: &str) -> Option<usize> {

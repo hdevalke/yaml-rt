@@ -5729,6 +5729,16 @@ fn double_quoted_flow_end(
 fn scan_double_quoted_scalar(text: &str, start: usize) -> Result<Option<usize>, YamlError> {
     let bytes = text.as_bytes();
     let mut position = start + 1;
+    // Skip an ordinary leading run once. Keep escape-heavy strings on
+    // the scalar path instead of restarting a chunk scan at every escape.
+    while let Some(chunk) = bytes[position..].first_chunk::<32>() {
+        if chunk.iter().fold(false, |found, &b| {
+            found | (b < b' ') | (b == b'"') | (b == b'\\')
+        }) {
+            break;
+        }
+        position += chunk.len();
+    }
     while position < bytes.len() {
         let byte = bytes[position];
         if byte == b'"' {

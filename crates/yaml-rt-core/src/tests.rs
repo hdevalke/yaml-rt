@@ -5733,3 +5733,26 @@ fn source_checks_special_bytes_at_every_chunk_offset() {
         );
     }
 }
+
+#[test]
+fn quoted_scalar_scan_stops_at_escapes_and_line_breaks_across_chunks() {
+    for len in [31, 32, 33, 63, 64, 65] {
+        let prefix = "x".repeat(len);
+        let input = format!("[\"{prefix}\\\"é\\u263a\", \"{prefix}\r\n  end\"]\n");
+        let doc = YamlDoc::parse(&input).unwrap();
+        let root = doc.document_root(0).unwrap().unwrap();
+        let mut items = doc.sequence_items(root);
+        assert_eq!(
+            doc.scalar_value(items.next().unwrap()).unwrap(),
+            format!("{prefix}\"é☺")
+        );
+        assert_eq!(
+            doc.scalar_value(items.next().unwrap()).unwrap(),
+            format!("{prefix} end")
+        );
+        assert_eq!(doc.to_string(), input);
+        for suffix in ["\\q\"", "\n---\n\"", "\r\n...\n\"", "\\", ""] {
+            assert!(YamlDoc::parse(&format!("\"{prefix}{suffix}")).is_err());
+        }
+    }
+}

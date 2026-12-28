@@ -423,3 +423,54 @@ by geometric mean. yaml-rt had lower medians than Saphyr on every input and
 lower medians than Rapid YAML on all three flat mapping sizes. Its time was
 **0.90×** Rapid YAML arena's on those three sizes by geometric mean and
 **1.48×** on the five fixtures measured in `parse_large`.
+
+## Library comparison (2026-12-28)
+
+The core from `4406ec4` was measured against Saphyr 0.5.0 and Rapid YAML
+0.16.0 on an AC-powered Intel Core i5-8250U. The build used Rust 1.101.0
+with `-C target-cpu=native`, GCC 15.3.0 for the C++ shim and Rapid YAML, and
+Criterion 0.8.2. Each cell is the median of [three run medians](comparison-2026-12-28.csv).
+Lower times are better.
+
+Each run used CPU 3, 50 samples, a one-second warm-up and a two-second
+measurement target per case. The filter selects all 15 distinct inputs shared
+by the four modes. It takes flat mappings from `parse_scaling` and skips the
+duplicates in `parse_large`.
+
+```sh
+filter='^(parse|parse_scaling|parse_hotpaths)/|^parse_large/[^/]+/(mixed|shallow|wide)'
+for run in 1 2 3; do
+  taskset -c 3 cargo bench --locked -p yaml-rt-bench --features baselines \
+    --bench parse -- "$filter" --sample-size 50 --warm-up-time 1 \
+    --measurement-time 2 --noplot --save-baseline "run$run"
+done
+```
+
+| Fixture | yaml-rt (µs) | Saphyr (µs) | Rapid YAML arena (µs) | Rapid YAML in-place (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| Small config | 2.07 | 4.03 | 1.05 | 1.07 |
+| Medium nested | 8.88 | 18.44 | 3.26 | 3.32 |
+| Block scalars | 1.81 | 3.37 | 1.04 | 1.06 |
+| Multi-document | 3.67 | 6.81 | 1.69 | 1.78 |
+| Flat mapping, 100 entries | 17.44 | 97.99 | 17.90 | 18.08 |
+| Flat mapping, 1,000 entries | 167.44 | 984.47 | 179.24 | 172.45 |
+| Flat mapping, 5,000 entries | 863.27 | 4,865.95 | 926.19 | 1,104.33 |
+| Mixed block/flow, 1,000 items | 2,970.57 | 7,272.76 | 1,491.35 | 1,462.90 |
+| Shallow flow, 128 entries | 97.87 | 296.58 | 47.31 | 47.46 |
+| Wide flow sequence, 1,024 items | 139.32 | 368.56 | 77.00 | 76.30 |
+| Quoted scalars, 256 entries | 253.27 | 639.37 | 93.24 | 93.33 |
+| Block scalars, 128 entries | 162.07 | 330.67 | 75.21 | 78.04 |
+| Nested configuration, 128 entries | 221.52 | 736.71 | 121.09 | 118.68 |
+| JSON objects, 256 entries | 229.18 | 872.83 | 96.98 | 96.67 |
+| Mixed flow, 256 entries | 407.96 | 1,061.59 | 170.52 | 166.33 |
+
+Across all 15 inputs, yaml-rt took **65.5% less time than Saphyr** by
+geometric mean and had a lower median on every input. It took **1.82×**
+Rapid YAML arena's time and **1.79×** Rapid YAML in-place's time. Each
+fixture has equal weight in these ratios.
+
+yaml-rt had the lowest median on the three flat mappings, taking 5.3% less
+time than Rapid YAML arena and 9.9% less than Rapid YAML in-place by
+geometric mean. The smaller differences are within the observed variation
+between runs. Rapid YAML led on the remaining 12 inputs. The largest relative
+gap was on medium nested YAML, where yaml-rt took 2.73× the arena time.

@@ -149,26 +149,18 @@ fn bench_parse(c: &mut Criterion) {
     }
     large.finish();
 
-    let flow_inputs = [
-        ("shallow_flow_heavy", shallow_flow_heavy(128)),
-        ("wide_flow_1024", wide_flow_sequence(1_024)),
-        ("nested_flow_32", nested_flow_sequence(32)),
-        ("nested_flow_256", nested_flow_sequence(256)),
-        ("nested_flow_1024", nested_flow_sequence(1_024)),
-    ];
     let mut flow = c.benchmark_group("parse_flow");
-    for (name, input) in &flow_inputs {
-        flow.bench_with_input(
-            BenchmarkId::new("yaml-rt", name),
-            input,
-            |bencher, input| {
-                bencher.iter(|| {
-                    let doc = YamlDoc::parse(black_box(input))
-                        .expect("generated flow collection should parse");
-                    black_box(doc);
-                });
-            },
-        );
+    bench_yaml_rt(&mut flow, "shallow_flow_heavy", &shallow_flow_heavy(128));
+    bench_yaml_rt(&mut flow, "wide_flow_1024", &wide_flow_sequence(1_024));
+    for depth in [32, 256, 1_024] {
+        let input = nested_flow_sequence(depth);
+        let name = format!("nested_flow_{depth}");
+        // Saphyr 0.5 rejects flow nesting beyond 255 levels.
+        if depth <= 255 {
+            bench_input(&mut flow, name, &input);
+        } else {
+            bench_without_saphyr(&mut flow, name, &input);
+        }
     }
     flow.finish();
 
@@ -186,7 +178,7 @@ fn bench_parse(c: &mut Criterion) {
     hotpaths.finish();
 }
 
-fn bench_input(
+fn bench_yaml_rt(
     group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
     name: impl std::fmt::Display,
     input: &str,
@@ -201,6 +193,14 @@ fn bench_input(
             });
         },
     );
+}
+
+fn bench_without_saphyr(
+    group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
+    name: impl std::fmt::Display,
+    input: &str,
+) {
+    bench_yaml_rt(group, &name, input);
 
     #[cfg(feature = "rapidyaml-baseline")]
     {
@@ -232,6 +232,14 @@ fn bench_input(
             },
         );
     }
+}
+
+fn bench_input(
+    group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
+    name: impl std::fmt::Display,
+    input: &str,
+) {
+    bench_without_saphyr(group, &name, input);
 
     #[cfg(feature = "saphyr-baseline")]
     group.bench_with_input(

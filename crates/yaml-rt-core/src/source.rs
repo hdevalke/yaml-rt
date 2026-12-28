@@ -184,7 +184,7 @@ const LINE_COMMENT: u16 = 1 << 3;
 const LINE_SCALAR_PLAIN: u16 = 1 << 4;
 const LINE_SCALAR_SINGLE_QUOTED: u16 = 1 << 5;
 const LINE_SCALAR_DOUBLE_QUOTED: u16 = 1 << 6;
-const LINE_FACTS_MIN_SOURCE_BYTES: usize = 1024;
+const LINE_FACTS_UNCONDITIONAL_BYTES: usize = 1024;
 
 /// Compact facts for the common block-line parser path.
 ///
@@ -340,7 +340,7 @@ impl Source {
                 line_starts.last().copied().unwrap_or(0),
             ));
         }
-        let line_facts = if text.len() >= LINE_FACTS_MIN_SOURCE_BYTES {
+        let line_facts = if should_cache_lines(&text, &line_starts) {
             build_line_facts(&text, &line_starts)
         } else {
             Vec::new()
@@ -532,6 +532,20 @@ fn unicode_sequence_may_be_non_printable(bytes: &[u8], offset: usize) -> bool {
         [0xEF, 0xBF, 0xBE | 0xBF, ..] => true,
         _ => false,
     }
+}
+
+fn should_cache_lines(text: &str, line_starts: &[u32]) -> bool {
+    // Smaller documents amortize the allocation mainly for scalar mappings.
+    // Sample a few complete lines to allow for comments and parent keys.
+    text.len() >= LINE_FACTS_UNCONDITIONAL_BYTES
+        || (text.len() >= 256
+            && line_starts.len() >= 5
+            && line_starts.windows(2).take(4).any(|pair| {
+                let line = &text.as_bytes()[pair[0] as usize..pair[1] as usize];
+                analyze_line(line.trim_ascii_end())
+                    .scalar_mapping()
+                    .is_some()
+            }))
 }
 
 fn build_line_facts(text: &str, line_starts: &[u32]) -> Vec<LineFacts> {
@@ -913,6 +927,19 @@ mod line_facts_tests {
             parse_fingerprint(optimized, optimized_parse),
             parse_fingerprint(general, general_parse)
         );
+    }
+
+    #[test]
+    fn medium_documents_cache_scalar_mappings_selectively() {
+        let input = format!(
+            "# settings\r\nroot:\r\n{}",
+            "  name: example\r\n".repeat(20)
+        );
+        let mapping = Source::new(input).unwrap();
+        assert!(mapping.line_facts(2).simple_mapping().is_some());
+        for text in ["a".repeat(500), "- item\n".repeat(60)] {
+            assert!(Source::new(text).unwrap().data.line_facts.is_empty());
+        }
     }
 
     #[test]

@@ -5803,3 +5803,30 @@ fn flow_scalar_styles_survive_mixed_properties_and_aliases() {
     assert_eq!(doc.scalar_value(value).unwrap(), "value");
     assert_eq!(doc.to_string(), input);
 }
+
+#[test]
+fn nested_flow_collections_preserve_styles_and_properties() {
+    let input = "[{items: [1, 2]}, &a [3], *a, !!map {empty: {}}]";
+    let doc = YamlDoc::parse(input).unwrap();
+    let root = doc.document_root(0).unwrap().unwrap();
+    let items = doc.sequence_items(root).collect::<Vec<_>>();
+    let inner = doc.get_mapping_value(items[0], "items").unwrap().unwrap();
+    assert_eq!(
+        doc.semantic_kind(inner),
+        Some(SemanticKind::Sequence {
+            style: CollectionStyle::Flow
+        })
+    );
+    assert_eq!(doc.sequence_items(inner).count(), 2);
+    assert_eq!(doc.anchor(items[1]), Some("a"));
+    assert_eq!(doc.resolve_alias(items[2]), Some(items[1]));
+    assert_eq!(doc.raw_tag(items[3]), Some("!!map"));
+    let empty = doc.get_mapping_value(items[3], "empty").unwrap().unwrap();
+    assert_eq!(
+        doc.semantic_kind(empty),
+        Some(SemanticKind::Mapping {
+            style: CollectionStyle::Flow
+        })
+    );
+    assert_eq!(doc.to_string(), input);
+}

@@ -1828,15 +1828,7 @@ impl<'source> Parser<'source> {
             return Err(empty_flow_value(absolute_start));
         };
         let depth = self.block_frames.len() + 1;
-        self.check_flow_collection_depth(depth, absolute_start)?;
-        let root = self.push_node(
-            if open == '[' {
-                NodeKind::FlowSequence
-            } else {
-                NodeKind::FlowMapping
-            },
-            Span::from_usize(absolute_start, absolute_start + open.len_utf8()),
-        );
+        let root = self.open_flow_collection(open, depth, absolute_start, absolute_start)?;
         let frames = std::mem::take(&mut self.flow_frames);
         let frame = flow_frame(root, open, depth, absolute_start);
         let mut flow = FlowParseState::new(text, absolute_start, frame, frames);
@@ -2401,6 +2393,22 @@ impl<'source> Parser<'source> {
         Ok(())
     }
 
+    fn open_flow_collection(
+        &mut self,
+        open: char,
+        depth: usize,
+        start: usize,
+        marker: usize,
+    ) -> Result<NodeId, YamlError> {
+        self.check_flow_collection_depth(depth, marker)?;
+        let kind = if open == '[' {
+            NodeKind::FlowSequence
+        } else {
+            NodeKind::FlowMapping
+        };
+        Ok(self.push_node(kind, Span::from_usize(start, marker + open.len_utf8())))
+    }
+
     fn prepare_flow_node(
         &mut self,
         text: &str,
@@ -2409,21 +2417,31 @@ impl<'source> Parser<'source> {
         close: char,
         depth: usize,
     ) -> Result<FlowNode, YamlError> {
-        // A scalar without properties needs only the scanner's span and style.
-        // Leave aliases, collections and any leading separation to the general path.
+        // Undecorated children carry their style and kind directly in the CST.
         if let Some(&first) = text.as_bytes().get(start)
             && !matches!(
                 first,
-                b'&' | b'!' | b'*' | b'[' | b'{' | b'#' | b' ' | b'\t' | b'\r' | b'\n'
+                b'&' | b'!' | b'*' | b'#' | b' ' | b'\t' | b'\r' | b'\n'
             )
         {
+            if matches!(first, b'[' | b'{') {
+                let open = char::from(first);
+                let offset = absolute_start + start;
+                let node = self.open_flow_collection(open, depth, offset, offset)?;
+                self.semantics
+                    .register_property_free_flow_node(&mut self.nodes[node.as_usize()]);
+                return Ok(FlowNode::Collection(
+                    flow_frame(node, open, depth, offset),
+                    start + 1,
+                ));
+            }
             let end = scan_flow_scalar(text, start, absolute_start, close)?;
             let span = Span::from_usize(absolute_start + start, absolute_start + end);
             let node = self.push_node(NodeKind::Scalar, span);
             let style = scalar_style_from_first_char(char::from(first));
             self.mark_scalar_syntax(node, style, style != YamlScalarStyle::Plain);
             self.semantics
-                .register_property_free_flow_scalar(&mut self.nodes[node.as_usize()]);
+                .register_property_free_flow_node(&mut self.nodes[node.as_usize()]);
             return Ok(FlowNode::Scalar(node, end));
         }
 
@@ -2460,18 +2478,12 @@ impl<'source> Parser<'source> {
             return Ok(FlowNode::Scalar(node, marker));
         }
         if matches!(character, '[' | '{') {
-            self.check_flow_collection_depth(depth, absolute_start + marker)?;
-            let node = self.push_node(
-                if character == '[' {
-                    NodeKind::FlowSequence
-                } else {
-                    NodeKind::FlowMapping
-                },
-                Span::from_usize(
-                    absolute_start + start,
-                    absolute_start + marker + character.len_utf8(),
-                ),
-            );
+            let node = self.open_flow_collection(
+                character,
+                depth,
+                absolute_start + start,
+                absolute_start + marker,
+            )?;
             self.register_flow_collection_semantics(node, properties, None)?;
             return Ok(FlowNode::Collection(
                 flow_frame(node, character, depth, absolute_start + marker),

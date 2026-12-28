@@ -5351,6 +5351,12 @@ fn separated_comment_offset(text: &str) -> Option<usize> {
 }
 
 fn mapping_comment_with_colon_offset(text: &str) -> Option<usize> {
+    // A colon in a comment must follow the first hash on the line.
+    // Leave quoted hashes and other ambiguous cases to the full scanner.
+    let (_, tail) = text.split_once('#')?;
+    if !tail.as_bytes().contains(&b':') {
+        return None;
+    }
     let comment_search_start = if let Some(colon) = find_mapping_colon(text) {
         let value = text[colon + 1..].trim_start_matches([' ', '\t']);
         let value_start = text.len() - value.len();

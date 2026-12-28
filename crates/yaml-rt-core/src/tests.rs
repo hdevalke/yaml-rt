@@ -3651,6 +3651,8 @@ fn parser_preserves_valid_scalar_termination_neighbors() {
     for input in [
         "---\nscalar\n%YAML 1.2\n",
         "key: \"value\" # separated comment\n",
+        "first: 1\nkey: 'value # text' # trailing comment\n",
+        "first: 1\nkey: \"value # text: more\" # trailing comment\n",
         "url: http://foo.com\n",
         "{key: value:with:colons}\n",
     ] {

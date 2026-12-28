@@ -389,3 +389,37 @@ default-sampling Criterion runs on CPU 0. Median-of-three run medians were:
 The mixed workload no longer triggers shrinking. Timing varied across runs,
 so these results establish a retained-memory benefit on block scalars rather
 than a throughput improvement. Peak live memory remains unchanged.
+
+## Library comparison (2026-11-22)
+
+yaml-rt at `b4ebb90` was compared with Saphyr 0.4.0 and Rapid YAML 0.16.0 on
+an AC-powered Intel Core i5-8250U with Rust 1.100.0. Each result is the median
+of three Criterion run medians. The runs were pinned to CPU 3 and used 50
+samples, a 1-second warm-up, and a 2-second target measurement per case.
+The flat mappings at 1,000 and 5,000 entries appear in two benchmark groups.
+The table uses the `parse_scaling` timings for those inputs.
+
+| Fixture | yaml-rt (µs) | Saphyr (µs) | Rapid YAML arena (µs) | Rapid YAML in-place (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| Small config | 1.99 | 3.72 | 1.07 | 1.08 |
+| Medium nested | 9.15 | 17.69 | 3.29 | 3.36 |
+| Block scalars | 1.82 | 3.48 | 1.03 | 1.09 |
+| Multi-document | 3.82 | 6.73 | 1.72 | 1.75 |
+| Flat mapping, 100 entries | 16.85 | 93.64 | 18.10 | 18.01 |
+| Flat mapping, 1,000 entries | 160.29 | 935.18 | 176.93 | 171.77 |
+| Flat mapping, 5,000 entries | 792.01 | 4,677.58 | 911.58 | 1,130.35 |
+| Mixed block/flow, 1,000 items | 3,100.77 | 7,170.29 | 1,453.69 | 1,427.99 |
+| Shallow flow, 128 entries | 103.95 | 278.63 | 46.90 | 47.26 |
+| Wide flow sequence, 1,024 items | 147.09 | 373.06 | 77.21 | 77.62 |
+| Quoted scalars, 256 entries | 269.53 | 637.62 | 93.80 | 95.51 |
+| Block scalars, 128 entries | 185.17 | 347.21 | 80.55 | 75.26 |
+| Nested configuration, 128 entries | 243.37 | 744.17 | 119.61 | 120.24 |
+| JSON objects, 256 entries | 301.96 | 917.41 | 99.77 | 101.98 |
+| Mixed flow, 256 entries | 417.97 | 1,059.98 | 166.24 | 166.91 |
+
+Across the 15 distinct inputs, yaml-rt took **0.36×** Saphyr's time,
+**1.89×** Rapid YAML arena's time, and **1.85×** Rapid YAML in-place's time
+by geometric mean. yaml-rt had lower medians than Saphyr on every input and
+lower medians than Rapid YAML on all three flat mapping sizes. Its time was
+**0.90×** Rapid YAML arena's on those three sizes by geometric mean and
+**1.48×** on the five fixtures measured in `parse_large`.

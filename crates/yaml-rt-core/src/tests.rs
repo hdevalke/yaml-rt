@@ -5690,3 +5690,27 @@ fn indexed_retention_removes_disjoint_flow_runs_in_source_order() {
         .unwrap();
     assert_eq!(doc.to_string(), expected);
 }
+
+#[test]
+fn flow_key_lookahead_handles_nested_and_quoted_closing_delimiters() {
+    for input in [
+        "[[a], ']']  : value\n",
+        "{a: {b: '}'}} : value\n",
+        "&key [{a: b}] : value\n",
+    ] {
+        let doc = YamlDoc::parse(input).unwrap();
+        let root = doc.root_mapping().unwrap();
+        let (_, value) = doc.mapping_entries(root).next().unwrap();
+        assert_eq!(doc.scalar_value(value).unwrap(), "value");
+        assert_eq!(doc.to_string(), input);
+    }
+    for input in ["[{a: b}, {c: d}]\n", "{a: b, c: d}\n"] {
+        let doc = YamlDoc::parse(input).unwrap();
+        let root = doc.document_root(0).unwrap().unwrap();
+        assert!(matches!(
+            doc.node(root).unwrap().kind(),
+            NodeKind::FlowSequence | NodeKind::FlowMapping
+        ));
+        assert_eq!(doc.to_string(), input);
+    }
+}

@@ -3465,11 +3465,19 @@ fn flow_collection_mapping_key_colon(
     )?;
     let marker_offset =
         properties.value_start() + leading_flow_whitespace(&body[properties.value_start()..]);
-    let Ok(flow_end) = flow_collection_source_end(
-        &body[marker_offset..],
-        absolute_start + marker_offset,
-        max_depth,
-    ) else {
+    // A block key needs a colon after the outer closing delimiter. Even
+    // the first possible close (including a quoted or nested one) must
+    // precede that colon. Leave ambiguous cases to the full scanner.
+    let flow = &body[marker_offset..];
+    let close = if flow.starts_with('[') { ']' } else { '}' };
+    if !flow
+        .split_once(close)
+        .is_some_and(|(_, tail)| tail.as_bytes().contains(&b':'))
+    {
+        return Ok(None);
+    }
+    let Ok(flow_end) = flow_collection_source_end(flow, absolute_start + marker_offset, max_depth)
+    else {
         return Ok(None);
     };
     let end = marker_offset + flow_end;

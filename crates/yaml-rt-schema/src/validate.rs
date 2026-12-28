@@ -1314,7 +1314,7 @@ fn date_time_valid(text: &str) -> bool {
         return false;
     };
     if &text[17..19] == "60" {
-        let utc = date_time.to_zoned(jiff::tz::TimeZone::UTC);
+        let utc = date_time.to_zoned_datetime(jiff::tz::TimeZone::UTC);
         utc.hour() == 23 && utc.minute() == 59
     } else {
         true

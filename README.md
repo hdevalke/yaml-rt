@@ -777,7 +777,11 @@ follow Conventional Commits.
 ## Architecture
 
 The lossless CST remains the source of truth. Semantic information and typed
-Rust values are overlays that read from it and queue source patches. See
+Rust values are overlays that read from it and queue source patches.
+Document clones and nested typed overlays share the source, line indexes,
+CST and semantic metadata through `Arc`. Each overlay has its own edit queue.
+Hiding a tag in a nested overlay uses copy-on-write for the semantic metadata.
+See
 [`docs/architecture.md`](docs/architecture.md) for the component boundaries and
 data flow. Block parsing advances a sequential line cursor over compact entry
 and collection frames in one iterative state machine. Flow collections are

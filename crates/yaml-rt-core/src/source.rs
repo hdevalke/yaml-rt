@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::{Diagnostic, DiagnosticKind, YamlError};
 
 /// YAML version targeted by this workspace.
@@ -162,10 +164,15 @@ pub struct LineCol {
 /// Original YAML input plus line-start metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
+    data: Arc<SourceData>,
+    limits: ResourceLimits,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SourceData {
     text: String,
     line_starts: Vec<u32>,
     line_facts: Vec<LineFacts>,
-    limits: ResourceLimits,
 }
 
 const NO_LINE_OFFSET: u16 = u16::MAX;
@@ -332,9 +339,11 @@ impl Source {
         };
 
         Ok(Self {
-            text,
-            line_starts,
-            line_facts,
+            data: Arc::new(SourceData {
+                text,
+                line_starts,
+                line_facts,
+            }),
             limits,
         })
     }
@@ -342,25 +351,25 @@ impl Source {
     /// Returns the original input text.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        &self.text
+        &self.data.text
     }
 
     /// Returns the source length in bytes.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.text.len()
+        self.data.text.len()
     }
 
     /// Returns true when the source is empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.text.is_empty()
+        self.data.text.is_empty()
     }
 
     /// Returns the recorded line-start byte offsets.
     #[must_use]
     pub fn line_starts(&self) -> &[u32] {
-        &self.line_starts
+        &self.data.line_starts
     }
 
     /// Returns the resource limits associated with this source.
@@ -370,31 +379,33 @@ impl Source {
     }
 
     pub(crate) fn line_facts(&self, index: usize) -> LineFacts {
-        self.line_facts
+        self.data
+            .line_facts
             .get(index)
             .copied()
             .unwrap_or(LineFacts::FALLBACK)
     }
 
     pub(crate) fn cached_next_significant_line(&self, index: usize) -> Option<Option<usize>> {
-        self.line_facts
+        self.data
+            .line_facts
             .get(index)
             .copied()
             .map(LineFacts::next_significant)
     }
 
     pub(crate) fn has_line_facts(&self) -> bool {
-        !self.line_facts.is_empty()
+        !self.data.line_facts.is_empty()
     }
 
     pub(crate) fn validated_line_slice(&self, start: usize, end: usize) -> &str {
         debug_assert!(start <= end);
-        debug_assert!(end <= self.text.len());
-        debug_assert!(self.text.is_char_boundary(start));
-        debug_assert!(self.text.is_char_boundary(end));
+        debug_assert!(end <= self.data.text.len());
+        debug_assert!(self.data.text.is_char_boundary(start));
+        debug_assert!(self.data.text.is_char_boundary(end));
         // SAFETY: line offsets are produced while scanning this owned, valid
         // UTF-8 string. The assertions retain those invariants in debug builds.
-        unsafe { self.text.get_unchecked(start..end) }
+        unsafe { self.data.text.get_unchecked(start..end) }
     }
 
     /// Returns the source slice for `span`.
@@ -419,7 +430,7 @@ impl Source {
         let start = span.start as usize;
         let end = span.end as usize;
 
-        if start > end || end > self.text.len() {
+        if start > end || end > self.data.text.len() {
             return Err(YamlError::new(Diagnostic::new(
                 DiagnosticKind::Source,
                 "span is outside the source text",
@@ -427,7 +438,7 @@ impl Source {
             )));
         }
 
-        self.text.get(start..end).ok_or_else(|| {
+        self.data.text.get(start..end).ok_or_else(|| {
             YamlError::new(Diagnostic::new(
                 DiagnosticKind::Source,
                 "span does not align with UTF-8 character boundaries",
@@ -439,12 +450,12 @@ impl Source {
     /// Converts a byte offset into a one-based line/column pair.
     #[must_use]
     pub fn line_col(&self, offset: usize) -> LineCol {
-        let offset = Span::usize_to_u32(offset.min(self.text.len()));
-        let line_index = match self.line_starts.binary_search(&offset) {
+        let offset = Span::usize_to_u32(offset.min(self.data.text.len()));
+        let line_index = match self.data.line_starts.binary_search(&offset) {
             Ok(index) => index,
             Err(index) => index.saturating_sub(1),
         };
-        let line_start = self.line_starts[line_index];
+        let line_start = self.data.line_starts[line_index];
 
         LineCol {
             line: line_index + 1,
@@ -750,8 +761,8 @@ mod line_facts_tests {
     fn parse_fingerprint(source: Source, parsed: ParsedYaml) -> ParseFingerprint {
         let document = YamlDoc {
             source,
-            nodes: parsed.nodes.clone(),
-            semantics: parsed.semantics.clone(),
+            nodes: Arc::new(parsed.nodes.clone()),
+            semantics: Arc::new(parsed.semantics.clone()),
             root_override: None,
             edits: Vec::new(),
         };
@@ -826,7 +837,7 @@ mod line_facts_tests {
             .expect("optimized fixture should parse");
 
         let mut general = Source::new(input).expect("fixture is printable YAML");
-        general.line_facts.clear();
+        Arc::make_mut(&mut general.data).line_facts.clear();
         let general_parse = Parser::new(&general)
             .parse()
             .expect("general fixture should parse");
@@ -849,7 +860,7 @@ mod line_facts_tests {
             .with_position_from(&optimized);
 
         let mut general = Source::new(input).expect("fixture is printable YAML");
-        general.line_facts.clear();
+        Arc::make_mut(&mut general.data).line_facts.clear();
         let general_error = Parser::new(&general)
             .parse()
             .expect_err("fallback path must reject the same input")
@@ -883,7 +894,7 @@ mod line_facts_tests {
             .parse()
             .expect_err("long key is invalid");
         let mut general = source;
-        general.line_facts.clear();
+        Arc::make_mut(&mut general.data).line_facts.clear();
         let general = Parser::new(&general)
             .parse()
             .expect_err("long key is invalid");

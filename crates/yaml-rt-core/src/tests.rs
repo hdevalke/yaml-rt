@@ -5642,3 +5642,30 @@ fn large_typed_map_preserves_write_order_before_complex_key_error() {
     assert!(values.write_yaml(&mut doc, Some(root)).is_err());
     assert_eq!(doc.to_string(), "a: new\n? [a, b]\n: complex\n");
 }
+
+#[test]
+fn nested_overlays_share_storage_but_isolate_tags_and_edits() {
+    let input = "a: !local old\nb: other\n";
+    let mut doc = YamlDoc::parse(input).unwrap();
+    let a = doc.get_path(&["a"]).unwrap().unwrap();
+    doc.set_scalar(&["b"], "changed").unwrap();
+
+    let nested = doc.rerooted_at(a).unwrap();
+    assert!(std::ptr::eq(
+        nested.source().as_str(),
+        doc.source().as_str()
+    ));
+    assert!(std::sync::Arc::ptr_eq(&nested.nodes, &doc.nodes));
+    assert!(std::sync::Arc::ptr_eq(&nested.semantics, &doc.semantics));
+    assert_eq!(nested.to_string(), input);
+
+    let mut untagged = nested.rerooted_without_tag(a).unwrap();
+    assert_eq!(untagged.raw_tag(a), None);
+    assert_eq!(nested.raw_tag(a), Some("!local"));
+    assert_eq!(doc.raw_tag(a), Some("!local"));
+    untagged.replace_node_text(a, "new").unwrap();
+    assert_eq!(nested.to_string(), input);
+    assert_eq!(doc.to_string(), "a: !local old\nb: changed\n");
+    doc.commit_edits().unwrap();
+    assert_eq!(nested.to_string(), input);
+}

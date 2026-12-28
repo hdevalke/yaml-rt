@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::parser::yaml_lines;
 use crate::syntax::node_link;
@@ -346,9 +347,9 @@ pub struct YamlDoc {
     /// Original source buffer.
     pub(crate) source: Source,
     /// CST and semantic nodes. The CST remains the source of truth.
-    pub(crate) nodes: Vec<Node>,
+    pub(crate) nodes: Arc<Vec<Node>>,
     /// Compact semantic metadata keyed by CST node IDs.
-    pub(crate) semantics: SemanticStore,
+    pub(crate) semantics: Arc<SemanticStore>,
     /// Optional scalar, sequence, or mapping root used by nested typed overlays.
     pub(crate) root_override: Option<NodeId>,
     /// Non-overlapping edits ordered by (start, end), with insertions first at ties.
@@ -418,8 +419,8 @@ impl YamlDoc {
         semantics.index_anchors(&source);
         Ok(Self {
             source,
-            nodes: parsed.nodes,
-            semantics,
+            nodes: Arc::new(parsed.nodes),
+            semantics: Arc::new(semantics),
             root_override: None,
             edits: Vec::new(),
         })
@@ -1034,15 +1035,18 @@ impl YamlDoc {
             )
             .with_position_from(&self.source));
         }
-        let mut doc = self.clone();
-        doc.root_override = Some(root);
-        doc.edits.clear();
-        Ok(doc)
+        Ok(Self {
+            source: self.source.clone(),
+            nodes: Arc::clone(&self.nodes),
+            semantics: Arc::clone(&self.semantics),
+            root_override: Some(root),
+            edits: Vec::new(),
+        })
     }
 
     pub(crate) fn rerooted_without_tag(&self, root: NodeId) -> Result<Self, YamlError> {
         let mut doc = self.rerooted_at(root)?;
-        doc.semantics.clear_tag(&doc.nodes[root.as_usize()]);
+        Arc::make_mut(&mut doc.semantics).clear_tag(&doc.nodes[root.as_usize()]);
         Ok(doc)
     }
 

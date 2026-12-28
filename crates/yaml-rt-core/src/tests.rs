@@ -5697,6 +5697,8 @@ fn flow_key_lookahead_handles_nested_and_quoted_closing_delimiters() {
         "[[a], ']']  : value\n",
         "{a: {b: '}'}} : value\n",
         "&key [{a: b}] : value\n",
+        "[[a], {b: c}]\t: value\n",
+        "{a: {b: c}, d: e}: value\n",
     ] {
         let doc = YamlDoc::parse(input).unwrap();
         let root = doc.root_mapping().unwrap();
@@ -5704,7 +5706,12 @@ fn flow_key_lookahead_handles_nested_and_quoted_closing_delimiters() {
         assert_eq!(doc.scalar_value(value).unwrap(), "value");
         assert_eq!(doc.to_string(), input);
     }
-    for input in ["[{a: b}, {c: d}]\n", "{a: b, c: d}\n"] {
+    for input in [
+        "[{a: b}, {c: d}]\n",
+        "{a: b, c: d}\n",
+        "[{a: [one, two]}, {b: [three]}]\n",
+        "['fake ] : key', {a: b}]\n",
+    ] {
         let doc = YamlDoc::parse(input).unwrap();
         let root = doc.document_root(0).unwrap().unwrap();
         assert!(matches!(

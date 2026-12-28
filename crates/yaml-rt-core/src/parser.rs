@@ -3483,15 +3483,16 @@ fn flow_collection_mapping_key_colon(
     )?;
     let marker_offset =
         properties.value_start() + leading_flow_whitespace(&body[properties.value_start()..]);
-    // A block key needs a colon after the outer closing delimiter. Even
-    // the first possible close (including a quoted or nested one) must
-    // precede that colon. Leave ambiguous cases to the full scanner.
+    // A block key must have a closing delimiter followed by a colon,
+    // possibly after separation. Nested or quoted matches still need the
+    // full scanner to establish which delimiter closes the outer node.
     let flow = &body[marker_offset..];
     let close = if flow.starts_with('[') { ']' } else { '}' };
-    if !flow
-        .split_once(close)
-        .is_some_and(|(_, tail)| tail.as_bytes().contains(&b':'))
-    {
+    if !flow.match_indices(close).any(|(offset, _)| {
+        flow[offset + 1..]
+            .trim_start_matches(is_yaml_separation)
+            .starts_with(':')
+    }) {
         return Ok(None);
     }
     let Ok(flow_end) = flow_collection_source_end(flow, absolute_start + marker_offset, max_depth)

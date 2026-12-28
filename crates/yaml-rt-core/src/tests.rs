@@ -5608,3 +5608,37 @@ fn implicit_key_limit_counts_source_characters_in_the_restricted_productions() {
     assert!(YamlDoc::parse(&format!("{} : value\n", "x".repeat(1023))).is_ok());
     assert!(YamlDoc::parse(&format!("{} : value\n", "x".repeat(1024))).is_err());
 }
+
+#[test]
+fn large_typed_maps_update_first_decoded_key_and_keep_duplicates() {
+    let tail = (1..16).map(|i| format!("k{i}: same\n")).collect::<String>();
+    let input = format!("\"k\\x30\": old # keep\nk0: duplicate\n{tail}stale: remove\n");
+    let expected = format!("\"k\\x30\": new # keep\nk0: duplicate\n{tail}extra: added\n");
+    let mut values = (1..16)
+        .map(|i| (format!("k{i}"), "same".to_owned()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    values.insert("k0".into(), "new".into());
+    values.insert("extra".into(), "added".into());
+    let mut doc = YamlDoc::parse(&input).unwrap();
+    let root = doc.root_mapping().unwrap();
+    values.write_yaml(&mut doc, Some(root)).unwrap();
+    assert_eq!(doc.to_string(), expected);
+    let mut doc = YamlDoc::parse(&input).unwrap();
+    let values = values
+        .into_iter()
+        .collect::<std::collections::HashMap<_, _>>();
+    values.write_yaml(&mut doc, Some(root)).unwrap();
+    assert_eq!(doc.to_string(), expected);
+}
+
+#[test]
+fn large_typed_map_preserves_write_order_before_complex_key_error() {
+    let mut doc = YamlDoc::parse("a: old\n? [a, b]\n: complex\n").unwrap();
+    let root = doc.root_mapping().unwrap();
+    let mut values = (1..16)
+        .map(|i| (format!("k{i}"), "same".to_owned()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    values.insert("a".into(), "new".into());
+    assert!(values.write_yaml(&mut doc, Some(root)).is_err());
+    assert_eq!(doc.to_string(), "a: new\n? [a, b]\n: complex\n");
+}

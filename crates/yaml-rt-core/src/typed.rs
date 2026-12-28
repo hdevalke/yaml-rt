@@ -1336,6 +1336,67 @@ where
     }
 }
 
+fn write_yaml_mapping<'a, T: YamlValue + ToYamlFragment + 'a>(
+    doc: &mut YamlDoc,
+    node: Option<NodeId>,
+    entries: impl ExactSizeIterator<Item = (&'a String, &'a T)> + Clone,
+) -> Result<NodeId, YamlError> {
+    let node = node.ok_or_else(missing_write_node_error)?;
+    let mapping = doc.expect_node(node)?;
+    if !matches!(mapping.kind, NodeKind::BlockMapping | NodeKind::FlowMapping) {
+        return Err(YamlError::new(
+            Diagnostic::new(
+                DiagnosticKind::Typed,
+                format!("expected mapping, found {:?}", mapping.kind),
+                mapping.span,
+            )
+            .with_expected("BlockMapping or FlowMapping"),
+        )
+        .with_position_from(&doc.source));
+    }
+
+    // Index the requested keys so the index borrows the overlay, leaving the
+    // document free for edits. Keep the first match for duplicate YAML keys.
+    let mut index = HashMap::new();
+    if entries.len() >= 16 {
+        index.extend(entries.clone().map(|(key, _)| (key.as_str(), None)));
+        for (key, value) in doc.mapping_entries(node) {
+            let Ok(key) = doc.scalar_value(key) else {
+                // Retry in write order to preserve errors and earlier edits.
+                index.clear();
+                break;
+            };
+            if let Some(slot) = index.get_mut(key.as_ref()) {
+                slot.get_or_insert(value);
+            }
+        }
+    }
+
+    let allowed_keys = entries
+        .clone()
+        .map(|(key, _)| key.as_str())
+        .collect::<Vec<_>>();
+    for (key, value) in entries {
+        let existing = match index.get(key.as_str()) {
+            Some(slot) => *slot,
+            None => doc.get_mapping_value(node, key)?,
+        };
+        if let Some(value_node) = existing {
+            value.write_yaml(doc, Some(value_node))?;
+        } else {
+            doc.insert_mapping_value_with_comment(
+                node,
+                key,
+                value,
+                MappingEntryStyle::Inherit,
+                None,
+            )?;
+        }
+    }
+    doc.retain_mapping_entries(node, &allowed_keys)?;
+    Ok(node)
+}
+
 impl<T> YamlValue for std::collections::BTreeMap<String, T>
 where
     T: YamlValue + ToYamlFragment,
@@ -1396,35 +1457,7 @@ where
     }
 
     fn write_yaml(&self, doc: &mut YamlDoc, node: Option<NodeId>) -> Result<NodeId, YamlError> {
-        let node = node.ok_or_else(missing_write_node_error)?;
-        let mapping = doc.expect_node(node)?;
-        if !matches!(mapping.kind, NodeKind::BlockMapping | NodeKind::FlowMapping) {
-            return Err(YamlError::new(
-                Diagnostic::new(
-                    DiagnosticKind::Typed,
-                    format!("expected mapping, found {:?}", mapping.kind),
-                    mapping.span,
-                )
-                .with_expected("BlockMapping or FlowMapping"),
-            )
-            .with_position_from(&doc.source));
-        }
-        for (key, value) in self {
-            if let Some(value_node) = doc.get_mapping_value(node, key)? {
-                value.write_yaml(doc, Some(value_node))?;
-            } else {
-                doc.insert_mapping_value_with_comment(
-                    node,
-                    key,
-                    value,
-                    MappingEntryStyle::Inherit,
-                    None,
-                )?;
-            }
-        }
-        let allowed_keys = self.keys().map(String::as_str).collect::<Vec<_>>();
-        doc.retain_mapping_entries(node, &allowed_keys)?;
-        Ok(node)
+        write_yaml_mapping(doc, node, self.iter())
     }
 }
 
@@ -1489,37 +1522,9 @@ where
     }
 
     fn write_yaml(&self, doc: &mut YamlDoc, node: Option<NodeId>) -> Result<NodeId, YamlError> {
-        let node = node.ok_or_else(missing_write_node_error)?;
-        let mapping = doc.expect_node(node)?;
-        if !matches!(mapping.kind, NodeKind::BlockMapping | NodeKind::FlowMapping) {
-            return Err(YamlError::new(
-                Diagnostic::new(
-                    DiagnosticKind::Typed,
-                    format!("expected mapping, found {:?}", mapping.kind),
-                    mapping.span,
-                )
-                .with_expected("BlockMapping or FlowMapping"),
-            )
-            .with_position_from(&doc.source));
-        }
         let mut entries = self.iter().collect::<Vec<_>>();
         entries.sort_unstable_by_key(|(key, _)| *key);
-        for (key, value) in entries {
-            if let Some(value_node) = doc.get_mapping_value(node, key)? {
-                value.write_yaml(doc, Some(value_node))?;
-            } else {
-                doc.insert_mapping_value_with_comment(
-                    node,
-                    key,
-                    value,
-                    MappingEntryStyle::Inherit,
-                    None,
-                )?;
-            }
-        }
-        let allowed_keys = self.keys().map(String::as_str).collect::<Vec<_>>();
-        doc.retain_mapping_entries(node, &allowed_keys)?;
-        Ok(node)
+        write_yaml_mapping(doc, node, entries.iter().copied())
     }
 }
 

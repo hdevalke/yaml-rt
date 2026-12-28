@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.3.5 - 2026-12-28
+
+- Require `yaml-rt-core` 0.3.6 to expose `YamlDoc::replace_many_at` and pick up
+  parser and editing optimizations and the resource limit fix for commits.
+
 ## 0.3.4 - 2026-11-22
 
 - Pick up parser and round-trip editing fixes from core and multiline literal

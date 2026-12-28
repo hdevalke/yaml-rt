@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.3.6 - 2026-12-28
+
+- Preserve configured resource limits when committing edits.
+- Add `YamlDoc::replace_many_at` to replace multiple targets in one transaction.
+  Independent plain scalar replacements can share one parse.
+- Reduce rescanning of flow collections, comments and quoted scalars.
+- Share parsed storage across document clones and nested overlays, speed up
+  large mapping edits and stream output in source order.
+
 ## 0.3.5 - 2026-11-22
 
 ### Fixes

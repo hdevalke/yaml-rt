@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.3.6 - 2026-12-28
+
+- Batch independent scalar replacements in a single query to reduce reparsing.
+
+### Dependencies
+
+- Require `yaml-rt-core` 0.3.6 for batched replacements.
+- Raise the minimum `clap` version to 4.6.10.
+
 ## 0.3.5 - 2026-11-22
 
 - Build the CLI with updated parser and round-trip editing behavior, including

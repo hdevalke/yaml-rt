@@ -287,6 +287,15 @@ impl SemanticBuilder {
         }
     }
 
+    /// The parser already recorded the scalar style and span in the CST.
+    /// Flow children are attached by the flow machine, outside the block stack.
+    pub(crate) fn register_property_free_flow_scalar(&self, node: &mut Node) {
+        debug_assert_eq!(node.kind, NodeKind::Scalar);
+        if self.error.is_none() {
+            node.semantic = COMMON_SEMANTIC_NODE;
+        }
+    }
+
     pub(crate) fn register_flow_scalar(
         &mut self,
         nodes: &mut [Node],

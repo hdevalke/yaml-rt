@@ -5770,3 +5770,29 @@ fn plain_comment_scan_preserves_embedded_hashes_at_chunk_boundaries() {
         }
     }
 }
+
+#[test]
+fn flow_scalar_styles_survive_mixed_properties_and_aliases() {
+    let input = r#"[éclair, 'it''s', "\u263a", &a tagged, *a, !!str 01, {key: value}]"#;
+    let doc = YamlDoc::parse(input).unwrap();
+    let root = doc.document_root(0).unwrap().unwrap();
+    let items = doc.sequence_items(root).collect::<Vec<_>>();
+    assert_eq!(items.len(), 7);
+    for (i, style, value) in [
+        (0, YamlScalarStyle::Plain, "éclair"),
+        (1, YamlScalarStyle::SingleQuoted, "it's"),
+        (2, YamlScalarStyle::DoubleQuoted, "☺"),
+    ] {
+        assert_eq!(
+            doc.semantic_kind(items[i]),
+            Some(SemanticKind::Scalar { style })
+        );
+        assert_eq!(doc.scalar_value(items[i]).unwrap(), value);
+    }
+    assert_eq!(doc.anchor(items[3]), Some("a"));
+    assert_eq!(doc.resolve_alias(items[4]), Some(items[3]));
+    assert_eq!(doc.raw_tag(items[5]), Some("!!str"));
+    let value = doc.get_mapping_value(items[6], "key").unwrap().unwrap();
+    assert_eq!(doc.scalar_value(value).unwrap(), "value");
+    assert_eq!(doc.to_string(), input);
+}

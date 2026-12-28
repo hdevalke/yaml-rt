@@ -2409,6 +2409,24 @@ impl<'source> Parser<'source> {
         close: char,
         depth: usize,
     ) -> Result<FlowNode, YamlError> {
+        // A scalar without properties needs only the scanner's span and style.
+        // Leave aliases, collections and any leading separation to the general path.
+        if let Some(&first) = text.as_bytes().get(start)
+            && !matches!(
+                first,
+                b'&' | b'!' | b'*' | b'[' | b'{' | b'#' | b' ' | b'\t' | b'\r' | b'\n'
+            )
+        {
+            let end = scan_flow_scalar(text, start, absolute_start, close)?;
+            let span = Span::from_usize(absolute_start + start, absolute_start + end);
+            let node = self.push_node(NodeKind::Scalar, span);
+            let style = scalar_style_from_first_char(char::from(first));
+            self.mark_scalar_syntax(node, style, style != YamlScalarStyle::Plain);
+            self.semantics
+                .register_property_free_flow_scalar(&mut self.nodes[node.as_usize()]);
+            return Ok(FlowNode::Scalar(node, end));
+        }
+
         let properties = parse_node_properties(
             &text[start..],
             Span::from_usize(absolute_start + start, absolute_start + text.len()),

@@ -457,7 +457,14 @@ fn events_decode_double_quoted_escaped_tab_continuation() {
 
 #[test]
 fn double_quoted_hex_escape_errors_are_typed() {
-    for input in ["\"\\u12\"", "\"\\xZZ\"", "\"\\U00110000\""] {
+    for input in [
+        "\"\\u12\"",
+        "\"\\xZZ\"",
+        "\"\\x+1\"",
+        "\"\\uD800\"",
+        "\"\\UFFFFFFFF\"",
+        "\"\\U00110000\"",
+    ] {
         let error = YamlDoc::parse(input).expect_err("invalid escape should fail");
 
         assert_eq!(error.diagnostic.kind, DiagnosticKind::Typed);

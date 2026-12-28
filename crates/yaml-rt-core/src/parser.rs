@@ -5758,9 +5758,9 @@ fn scan_double_quoted_scalar(text: &str, start: usize) -> Result<Option<usize>, 
         match escaped {
             b'"' | b'\\' | b'/' | b' ' | b'0' | b'a' | b'b' | b't' | b'\t' | b'n' | b'v' | b'f'
             | b'r' | b'e' => {}
-            b'x' => position = decode_hex_escape(text, position, 2)?.1,
-            b'u' => position = decode_hex_escape(text, position, 4)?.1,
-            b'U' => position = decode_hex_escape(text, position, 8)?.1,
+            b'x' => position = decode_hex_escape::<2>(text, position)?.1,
+            b'u' => position = decode_hex_escape::<4>(text, position)?.1,
+            b'U' => position = decode_hex_escape::<8>(text, position)?.1,
             b'\n' | b'\r' => {
                 position = skip_escaped_line_break(text, position - 1);
                 reject_double_quoted_document_marker(&text[position..])?;
@@ -6542,9 +6542,9 @@ fn validate_double_quoted_scalar_escapes(text: &str) -> Result<(), YamlError> {
         match escaped {
             '"' | '\\' | '/' | ' ' | '0' | 'a' | 'b' | 't' | '\t' | 'n' | 'v' | 'f' | 'r' | 'e' => {
             }
-            'x' => position = decode_hex_escape(text, position, 2)?.1,
-            'u' => position = decode_hex_escape(text, position, 4)?.1,
-            'U' => position = decode_hex_escape(text, position, 8)?.1,
+            'x' => position = decode_hex_escape::<2>(text, position)?.1,
+            'u' => position = decode_hex_escape::<4>(text, position)?.1,
+            'U' => position = decode_hex_escape::<8>(text, position)?.1,
             '\n' | '\r' => position = skip_escaped_line_break(text, position - escaped.len_utf8()),
             _ => return Err(invalid_double_quoted_escape("invalid double-quoted escape")),
         }
@@ -7100,17 +7100,20 @@ fn decode_double_quoted_scalar(text: &str) -> Result<String, YamlError> {
                 position += escaped.len_utf8();
             }
             'x' => {
-                let (character, next) = decode_hex_escape(text, position + escaped.len_utf8(), 2)?;
+                let (character, next) =
+                    decode_hex_escape::<2>(text, position + escaped.len_utf8())?;
                 output.push(character);
                 position = next;
             }
             'u' => {
-                let (character, next) = decode_hex_escape(text, position + escaped.len_utf8(), 4)?;
+                let (character, next) =
+                    decode_hex_escape::<4>(text, position + escaped.len_utf8())?;
                 output.push(character);
                 position = next;
             }
             'U' => {
-                let (character, next) = decode_hex_escape(text, position + escaped.len_utf8(), 8)?;
+                let (character, next) =
+                    decode_hex_escape::<8>(text, position + escaped.len_utf8())?;
                 output.push(character);
                 position = next;
             }
@@ -7126,20 +7129,24 @@ fn decode_double_quoted_scalar(text: &str) -> Result<String, YamlError> {
     Ok(output)
 }
 
-fn decode_hex_escape(text: &str, start: usize, digits: usize) -> Result<(char, usize), YamlError> {
-    let end = start + digits;
+fn decode_hex_escape<const DIGITS: usize>(
+    text: &str,
+    start: usize,
+) -> Result<(char, usize), YamlError> {
+    const { assert!(matches!(DIGITS, 2 | 4 | 8)) }
+    let end = start + DIGITS;
     let Some(hex) = text.get(start..end) else {
         return Err(invalid_double_quoted_escape(
             "truncated double-quoted hex escape",
         ));
     };
-    if !hex.as_bytes().iter().all(u8::is_ascii_hexdigit) {
-        return Err(invalid_double_quoted_escape(
-            "invalid double-quoted hex escape",
-        ));
+    let mut value = 0;
+    for byte in hex.bytes() {
+        let digit = char::from(byte)
+            .to_digit(16)
+            .ok_or_else(|| invalid_double_quoted_escape("invalid double-quoted hex escape"))?;
+        value = (value << 4) | digit;
     }
-    let value = u32::from_str_radix(hex, 16)
-        .map_err(|_| invalid_double_quoted_escape("invalid double-quoted hex escape"))?;
     let Some(character) = char::from_u32(value) else {
         return Err(invalid_double_quoted_escape(
             "invalid Unicode scalar value in double-quoted escape",
